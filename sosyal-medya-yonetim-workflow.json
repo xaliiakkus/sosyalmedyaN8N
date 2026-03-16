@@ -1,0 +1,360 @@
+{
+  "id": "SosyalMedyaN8N01",
+  "meta": {
+    "instanceId": "sosyal-medya-workflow-v1"
+  },
+  "name": "📱 Sosyal Medya + AI Haber — X, Instagram, Facebook, Telegram, WhatsApp",
+  "tags": [],
+  "nodes": [
+    {
+      "id": "a100-trigger-001",
+      "name": "Trigger: Zamanlanmış veya Manuel Başlat",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [-880, 320],
+      "parameters": {
+        "rule": {
+          "interval": [{}]
+        }
+      },
+      "typeVersion": 1.2
+    },
+    {
+      "id": "news-fetch-001",
+      "name": "Haberleri Al: Dünya (GNews)",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [-680, 320],
+      "parameters": {
+        "method": "GET",
+        "url": "https://gnews.io/api/v4/top-headlines",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "token", "value": "YOUR_GNEWS_API_KEY" },
+            { "name": "lang", "value": "tr" },
+            { "name": "max", "value": 10 },
+            { "name": "category", "value": "general" }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "GNews ücretsiz API: gnews.io — Token alanında API key girin.",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "code-format-news-001",
+      "name": "Code: Haberleri AI için formatla",
+      "type": "n8n-nodes-base.code",
+      "position": [-480, 320],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst raw = items[0]?.json || {};\nconst data = raw.body && typeof raw.body === 'object' ? raw.body : raw;\nconst articles = Array.isArray(data?.articles) ? data.articles : [];\nconst imageUrl = articles[0]?.image || articles[0]?.urlToImage || '';\nconst newsSummary = articles.slice(0, 8).map((a, i) =>\n  `${i + 1}. ${a.title || ''} — ${(a.description || a.content || '').toString().slice(0, 150)}…`\n).join('\\n\\n');\nreturn [{ json: { newsSummary, imageUrl, articleCount: articles.length } }];"
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "ai-news-post-001",
+      "name": "AI: Dikkat Çekici Haber Paylaşımı",
+      "type": "n8n-nodes-base.openAi",
+      "position": [-280, 320],
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Sen dünya haberlerinden anlık, dikkat çekici sosyal medya paylaşımları yazan uzmansın. Kurallar: Sadece Türkçe yaz. Tek bir kısa, çarpıcı cümle veya 1-2 cümle (max 280 karakter X için). Merak uyandır, tıklama isteği yarat. Sonuna 3-5 alakalı hashtag ekle (küçük harf). Emoji kullan (1-2). Hiç açıklama veya ek metin yazma — sadece paylaşım metnini döndür."
+            },
+            {
+              "role": "user",
+              "content": "=Aşağıdaki güncel dünya haberlerine göre tek bir dikkat çekici sosyal medya paylaşım metni yaz:\n\n{{ $json.newsSummary }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "credential-id",
+          "name": "OpenAI API"
+        }
+      },
+      "typeVersion": 1.7
+    },
+    {
+      "id": "merge-news-ai-001",
+      "name": "Merge: Haber + AI çıktısı",
+      "type": "n8n-nodes-base.merge",
+      "position": [-80, 320],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "typeVersion": 3
+    },
+    {
+      "id": "a101-set-001",
+      "name": "Set: İçerik (Metin + Medya URL)",
+      "type": "n8n-nodes-base.set",
+      "position": [120, 320],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "msg-id",
+              "name": "metin",
+              "type": "string",
+              "value": "={{ $json.message?.content ?? $json.choices?.[0]?.message?.content ?? $json.text ?? '' }}"
+            },
+            {
+              "id": "media-id",
+              "name": "medyaUrl",
+              "type": "string",
+              "value": "={{ $json.imageUrl ?? '' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "typeVersion": 3.4
+    },
+    {
+      "id": "a102-x-001",
+      "name": "X (Twitter) — Post",
+      "type": "n8n-nodes-base.twitter",
+      "position": [80, 80],
+      "parameters": {
+        "resource": "tweet",
+        "operation": "create",
+        "text": "={{ $json.metin }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "twitterOAuth2Api": {
+          "id": "credential-id",
+          "name": "Twitter OAuth2 API"
+        }
+      },
+      "typeVersion": 2
+    },
+    {
+      "id": "a103-instagram-001",
+      "name": "Instagram — Gönderi",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [80, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/YOUR_INSTAGRAM_CONTAINER_ID/media",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "caption", "value": "={{ $('Set: İçerik (Metin + Medya URL)').item.json.metin }}" },
+            { "name": "image_url", "value": "={{ $('Set: İçerik (Metin + Medya URL)').item.json.medyaUrl }}" }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Instagram Graph API için credential ve container ID gerekir. Gerekirse resmi Instagram/Meta node ile değiştirin.",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "a104-facebook-001",
+      "name": "Facebook — Gönderi",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "position": [80, 360],
+      "parameters": {
+        "resource": "post",
+        "operation": "create",
+        "pageId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "message": "={{ $('Set: İçerik (Metin + Medya URL)').item.json.metin }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "credential-id",
+          "name": "Facebook Graph API"
+        }
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "a105-telegram-001",
+      "name": "Telegram — Mesaj Gönder",
+      "type": "n8n-nodes-base.telegram",
+      "position": [80, 500],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "text": "={{ $('Set: İçerik (Metin + Medya URL)').item.json.metin }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "credential-id",
+          "name": "Telegram API"
+        }
+      },
+      "typeVersion": 1.2
+    },
+    {
+      "id": "a106-whatsapp-001",
+      "name": "WhatsApp — Mesaj Gönder",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [80, 640],
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/YOUR_PHONE_NUMBER_ID/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "messaging_product", "value": "whatsapp" },
+            { "name": "to", "value": "ALICI_TELEFON" },
+            { "name": "type", "value": "text" },
+            { "name": "text", "value": "={{ JSON.stringify({ body: $('Set: İçerik (Metin + Medya URL)').item.json.metin }) }}" }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "WhatsApp Business Cloud API credential gerekir. Gerekirse resmi WhatsApp node ile değiştirin.",
+      "typeVersion": 4.2
+    },
+    {
+      "id": "a108-done-001",
+      "name": "Paylaşım Tamamlandı",
+      "type": "n8n-nodes-base.set",
+      "position": [600, 360],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "status-id",
+              "name": "status",
+              "type": "string",
+              "value": "Tüm platformlara paylaşım tamamlandı"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "typeVersion": 3.4
+    },
+    {
+      "id": "sticky-overview",
+      "name": "Sticky Note — Genel Bakış",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-640, -80],
+      "parameters": {
+        "content": "## 📱 Sosyal Medya + AI Haber Workflow'u\n\n**Dünya haberleri** GNews ile alınır → **Yapay zeka** (OpenAI) dikkat çekici paylaşım metni üretir → **5 platforma** (X, Instagram, Facebook, Telegram, WhatsApp) otomatik paylaşılır.\n\n### Kurulum\n1. **GNews**: gnews.io üzerinden ücretsiz API key alın; \"Haberleri Al\" node'unda token alanına yazın.\n2. **OpenAI**: API key ile credential ekleyin (AI node).\n3. **Trigger**: Zamanlayıcıyı ayarlayın (örn. her 4 saatte bir).\n4. Platform credentials: X, Facebook, Telegram, Instagram/WhatsApp.",
+        "height": 340,
+        "width": 380,
+        "color": 7
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "sticky-input",
+      "name": "Sticky Note — Giriş",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [-900, 120],
+      "parameters": {
+        "content": "## | GİRİŞ: Haber + AI\n\n- **Trigger**: Zamanlanmış veya manuel.\n- **Haberleri Al**: GNews API ile dünya manşetleri.\n- **Code**: Haberleri AI için özet + ilk haber görseli.\n- **AI**: Dikkat çekici, anlık paylaşım metni (Türkçe, hashtag, emoji).\n- **Merge + Set**: Metin + medya URL’yi platformlara hazırlar.",
+        "height": 260,
+        "width": 920,
+        "color": 7
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "sticky-platforms",
+      "name": "Sticky Note — Platformlar",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [0, -40],
+      "parameters": {
+        "content": "## | YAYIN: X · Instagram · Facebook · Telegram · WhatsApp\n\nAynı içerik 5 platforma paralel gönderilir. Her biri için ilgili credential gerekir.",
+        "height": 180,
+        "width": 900,
+        "color": 3
+      },
+      "typeVersion": 1
+    },
+    {
+      "id": "sticky-output",
+      "name": "Sticky Note — Çıkış",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [320, 200],
+      "parameters": {
+        "content": "## | ÇIKIŞ: Paylaşım Tamamlandı\n\nHer platform tamamlandığında bu node çalışır; isteğe bağlı bildirim veya log ekleyebilirsiniz.",
+        "height": 160,
+        "width": 400,
+        "color": 7
+      },
+      "typeVersion": 1
+    }
+  ],
+  "connections": {
+    "Trigger: Zamanlanmış veya Manuel Başlat": {
+      "main": [[{ "node": "Haberleri Al: Dünya (GNews)", "type": "main", "index": 0 }]]
+    },
+    "Haberleri Al: Dünya (GNews)": {
+      "main": [[{ "node": "Code: Haberleri AI için formatla", "type": "main", "index": 0 }]]
+    },
+    "Code: Haberleri AI için formatla": {
+      "main": [
+        [
+          { "node": "AI: Dikkat Çekici Haber Paylaşımı", "type": "main", "index": 0 },
+          { "node": "Merge: Haber + AI çıktısı", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "AI: Dikkat Çekici Haber Paylaşımı": {
+      "main": [[{ "node": "Merge: Haber + AI çıktısı", "type": "main", "index": 1 }]]
+    },
+    "Merge: Haber + AI çıktısı": {
+      "main": [[{ "node": "Set: İçerik (Metin + Medya URL)", "type": "main", "index": 0 }]]
+    },
+    "Set: İçerik (Metin + Medya URL)": {
+      "main": [
+        [
+          { "node": "X (Twitter) — Post", "type": "main", "index": 0 },
+          { "node": "Instagram — Gönderi", "type": "main", "index": 0 },
+          { "node": "Facebook — Gönderi", "type": "main", "index": 0 },
+          { "node": "Telegram — Mesaj Gönder", "type": "main", "index": 0 },
+          { "node": "WhatsApp — Mesaj Gönder", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "X (Twitter) — Post": {
+      "main": [[{ "node": "Paylaşım Tamamlandı", "type": "main", "index": 0 }]]
+    },
+    "Instagram — Gönderi": {
+      "main": [[{ "node": "Paylaşım Tamamlandı", "type": "main", "index": 0 }]]
+    },
+    "Facebook — Gönderi": {
+      "main": [[{ "node": "Paylaşım Tamamlandı", "type": "main", "index": 0 }]]
+    },
+    "Telegram — Mesaj Gönder": {
+      "main": [[{ "node": "Paylaşım Tamamlandı", "type": "main", "index": 0 }]]
+    },
+    "WhatsApp — Mesaj Gönder": {
+      "main": [[{ "node": "Paylaşım Tamamlandı", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "sosyal-medya-v1-001"
+}
